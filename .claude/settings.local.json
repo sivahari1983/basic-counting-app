@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(\\(Get-Item \"yolov8n.pt\"\\).Length / 1MB | ForEach-Object { \"{0:N2} MB\" -f $_ })",
+      "PowerShell(git init *)",
+      "PowerShell(git add *)"
+    ]
+  }
+}

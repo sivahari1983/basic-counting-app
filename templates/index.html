@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Object Detection</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+
+  <!-- ── Header ─────────────────────────────────────────────── -->
+  <header>
+    <div class="header-inner">
+      <span class="logo">&#128247;</span>
+      <h1>Live Object Detection</h1>
+      <div class="header-stats">
+        <span class="mode-chip" id="modeChip">General</span>
+        <span class="fps-chip"  id="fpsChip">FPS: —</span>
+        <span class="badge"     id="statusBadge">Inactive</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Main layout ────────────────────────────────────────── -->
+  <main>
+
+    <!-- ════════════ LEFT COLUMN: Camera ════════════ -->
+    <section class="camera-panel">
+
+      <div class="cam-selector-bar">
+        <div class="cam-select-wrap">
+          <label for="camSelect">&#128250; Camera</label>
+          <select id="camSelect" disabled><option>Scanning…</option></select>
+        </div>
+        <button id="btnRefresh" class="btn btn-secondary">&#8635; Refresh</button>
+      </div>
+
+      <div id="camCards" class="cam-cards" style="display:none;"></div>
+
+      <div class="video-wrapper">
+        <img id="stream" src="" alt="Live feed" style="display:none;" />
+        <div class="overlay-msg" id="overlayMsg">Select a camera and click <strong>Start</strong></div>
+        <div class="cam-error" id="camError" style="display:none;">
+          &#9888; Could not open camera — it may be in use by another app.
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="btnStart" class="btn btn-success" disabled>&#9654; Start</button>
+        <button id="btnStop"  class="btn btn-danger"  disabled>&#9632; Stop</button>
+      </div>
+    </section>
+
+    <!-- ════════════ RIGHT COLUMN: Detection Blades ════════════ -->
+    <section class="detection-panel">
+
+      <div class="blade-tabs">
+        <button class="blade-tab active" data-mode="general">&#9889; General Detection</button>
+        <button class="blade-tab"        data-mode="custom" >&#128138; Tablet &amp; Bead</button>
+      </div>
+
+      <!-- ══ BLADE: General Detection ══════════════════════════ -->
+      <div class="blade" id="generalBlade">
+
+        <div class="filter-panel">
+          <button class="filter-toggle" id="filterToggle">
+            <span>&#127775; Filter Object Classes</span>
+            <span id="filterCount" class="filter-badge">All</span>
+            <span class="chevron" id="filterChevron">&#9660;</span>
+          </button>
+          <div class="filter-body" id="filterBody" style="display:none;">
+            <div class="filter-search-row">
+              <input type="text" id="classSearch" placeholder="&#128269; Search class…" />
+              <button class="btn btn-secondary btn-sm" id="btnSelectAll">All</button>
+              <button class="btn btn-secondary btn-sm" id="btnClearAll">None</button>
+              <button class="btn btn-primary   btn-sm" id="btnApply">Apply</button>
+            </div>
+            <div class="group-grid" id="groupGrid"></div>
+          </div>
+        </div>
+
+        <div class="stats-strip">
+          <div class="stat">
+            <span class="stat-value" id="totalCount">0</span>
+            <span class="stat-label">Total Objects</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="uniqueCount">0</span>
+            <span class="stat-label">Unique Classes</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="fpsValue">—</span>
+            <span class="stat-label">FPS</span>
+          </div>
+        </div>
+
+        <div class="count-table-wrapper">
+          <h2>Object Breakdown <span class="live-dot" id="liveDot" style="display:none;"></span></h2>
+          <table>
+            <thead><tr><th>#</th><th>Object</th><th>Count</th><th>Share</th></tr></thead>
+            <tbody id="countBody">
+              <tr><td colspan="4" class="empty-row">Not running</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+      </div><!-- #generalBlade -->
+
+      <!-- ══ BLADE: Tablet & Bead ═══════════════════════════════ -->
+      <div class="blade" id="customBlade" style="display:none;">
+
+        <!-- ── Target Object ───────────────────────────────────── -->
+        <div class="sample-panel">
+          <div class="sample-header">
+            <span class="sample-title">&#128269; Target Object</span>
+            <button class="btn btn-secondary btn-sm" id="btnClearSamples"
+                    style="display:none;">&#128465; Clear</button>
+          </div>
+
+          <!-- Step-by-step capture guide -->
+          <div class="capture-zone" id="captureZone">
+            <ol class="capture-steps">
+              <li>Start the camera feed</li>
+              <li>Hold your target object clearly in front of the camera</li>
+              <li>Click <strong>Capture</strong> — the system learns its shape</li>
+            </ol>
+            <button class="btn btn-primary capture-btn" id="btnCaptureSample" disabled>
+              &#9711; Capture Object from Live Feed
+            </button>
+            <div class="capture-divider">— or upload a photo —</div>
+            <label class="btn btn-secondary btn-sm" for="sampleUpload">
+              &#128193; Upload Image
+            </label>
+            <input type="file" id="sampleUpload" accept="image/*" multiple
+                   style="display:none;" />
+          </div>
+
+          <!-- Thumbnails of captured/uploaded object shapes -->
+          <div class="sample-thumbs" id="sampleThumbs" style="display:none;"></div>
+
+          <div class="sample-status" id="sampleStatus">
+            No target — show object and click Capture
+          </div>
+
+          <!-- Match controls (shown after object is captured) -->
+          <div class="sample-controls" id="sampleControls" style="display:none;">
+            <label class="sample-toggle-row">
+              <input type="checkbox" id="chkUseSamples" />
+              <span class="sample-toggle-label">Count only matching objects in live feed</span>
+            </label>
+            <div class="slider-row" id="threshRow" style="display:none;">
+              <label>Shape Tolerance
+                <span class="hint">(lower = stricter; 0 = identical shape)</span>
+              </label>
+              <div class="slider-wrap">
+                <input type="range" id="sShapeThresh" min="0.05" max="0.80" step="0.05" value="0.30" />
+                <span class="slider-val" id="sShapeThreshVal">0.30</span>
+              </div>
+              <label style="margin-top:8px;">Colour Similarity
+                <span class="hint">(higher = stricter colour match)</span>
+              </label>
+              <div class="slider-wrap">
+                <input type="range" id="sMatchThresh" min="0.1" max="0.95" step="0.05" value="0.35" />
+                <span class="slider-val" id="sMatchThreshVal">0.35</span>
+              </div>
+            </div>
+          </div>
+        </div><!-- .sample-panel -->
+
+        <!-- ── Detection Parameters ───────────────────────────── -->
+        <div class="params-panel">
+          <div class="params-header">
+            <span>&#9881; Detection Parameters</span>
+            <button class="btn btn-secondary btn-sm" id="btnResetParams">Reset</button>
+          </div>
+
+          <div class="slider-grid">
+
+            <div class="slider-section-title">Shape Filters</div>
+
+            <div class="slider-row">
+              <label>Min Circularity <span class="hint">(0 = any shape, 1 = perfect circle)</span></label>
+              <div class="slider-wrap">
+                <input type="range" id="sCirc" min="0.2" max="0.95" step="0.05" value="0.55" />
+                <span class="slider-val" id="sCircVal">0.55</span>
+              </div>
+            </div>
+
+            <div class="slider-row">
+              <label>Min Aspect Ratio <span class="hint">(short/long axis — 1 = circle)</span></label>
+              <div class="slider-wrap">
+                <input type="range" id="sAspect" min="0.1" max="0.95" step="0.05" value="0.45" />
+                <span class="slider-val" id="sAspectVal">0.45</span>
+              </div>
+            </div>
+
+            <div class="slider-row">
+              <label>Min Solidity <span class="hint">(area/hull — filters broken fragments)</span></label>
+              <div class="slider-wrap">
+                <input type="range" id="sSolid" min="0.3" max="0.99" step="0.05" value="0.70" />
+                <span class="slider-val" id="sSolidVal">0.70</span>
+              </div>
+            </div>
+
+            <div class="slider-section-title">Size Filters</div>
+
+            <div class="slider-row">
+              <label>Min Object Size <span class="hint">(ignore noise below this area)</span></label>
+              <div class="slider-wrap">
+                <input type="range" id="sMin" min="20" max="500" step="10" value="80" />
+                <span class="slider-val" id="sMinVal">80 px²</span>
+              </div>
+            </div>
+
+            <div class="slider-row">
+              <label>Max Object Size <span class="hint">(ignore regions larger than this)</span></label>
+              <div class="slider-wrap">
+                <input type="range" id="sMax" min="1000" max="100000" step="1000" value="60000" />
+                <span class="slider-val" id="sMaxVal">60000 px²</span>
+              </div>
+            </div>
+
+            <div class="slider-row">
+              <label>Bead / Tablet Split <span class="hint">(area boundary)</span></label>
+              <div class="slider-wrap">
+                <input type="range" id="sSplit" min="100" max="3000" step="50" value="600" />
+                <span class="slider-val" id="sSplitVal">600 px²</span>
+              </div>
+              <div class="split-legend">
+                <span class="legend-bead">&#9679; Bead ≤ value</span>
+                <span class="legend-tablet">&#9679; Tablet &gt; value</span>
+              </div>
+            </div>
+
+            <div class="slider-section-title">Image Processing</div>
+
+            <div class="slider-row">
+              <label>Threshold Sensitivity <span class="hint">(lower = detect more)</span></label>
+              <div class="slider-wrap">
+                <input type="range" id="sThresh" min="1" max="20" step="1" value="5" />
+                <span class="slider-val" id="sThreshVal">5</span>
+              </div>
+            </div>
+
+            <div class="slider-row">
+              <label>CLAHE Contrast Boost <span class="hint">(0 = off; compensates uneven lighting)</span></label>
+              <div class="slider-wrap">
+                <input type="range" id="sClahe" min="0" max="8" step="0.5" value="2" />
+                <span class="slider-val" id="sClaheVal">2</span>
+              </div>
+            </div>
+
+          </div><!-- .slider-grid -->
+        </div><!-- .params-panel -->
+
+        <!-- Legend -->
+        <div class="custom-legend">
+          <div class="legend-item">
+            <span class="legend-dot" style="background:#00e650;"></span>
+            <span>Tablet — larger object (area &gt; split boundary)</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-dot" style="background:#00b4ff;"></span>
+            <span>Bead — small circular object (area ≤ split boundary)</span>
+          </div>
+        </div>
+
+        <!-- Stats -->
+        <div class="stats-strip">
+          <div class="stat">
+            <span class="stat-value tablet-color" id="tabletCount">0</span>
+            <span class="stat-label">Tablets</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value bead-color" id="beadCount">0</span>
+            <span class="stat-label">Beads</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="customTotal">0</span>
+            <span class="stat-label">Total</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="customFps">—</span>
+            <span class="stat-label">FPS</span>
+          </div>
+        </div>
+
+        <!-- Count table -->
+        <div class="count-table-wrapper">
+          <h2>Detection Breakdown <span class="live-dot" id="customLiveDot" style="display:none;"></span></h2>
+          <table>
+            <thead><tr><th>#</th><th>Object</th><th>Count</th><th>Share</th></tr></thead>
+            <tbody id="customCountBody">
+              <tr><td colspan="4" class="empty-row">Not running</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+      </div><!-- #customBlade -->
+
+      <div id="errorBox" class="error-box" style="display:none;"></div>
+
+    </section><!-- .detection-panel -->
+  </main>
+
+
+  <script>
+    /* ── Element refs ─────────────────────────────────────── */
+    const stream          = document.getElementById("stream");
+    const overlayMsg      = document.getElementById("overlayMsg");
+    const camError        = document.getElementById("camError");
+    const btnStart        = document.getElementById("btnStart");
+    const btnStop         = document.getElementById("btnStop");
+    const btnRefresh      = document.getElementById("btnRefresh");
+    const camSelect       = document.getElementById("camSelect");
+    const camCards        = document.getElementById("camCards");
+    const statusBadge     = document.getElementById("statusBadge");
+    const fpsChip         = document.getElementById("fpsChip");
+    const modeChip        = document.getElementById("modeChip");
+    const totalCount      = document.getElementById("totalCount");
+    const uniqueCount     = document.getElementById("uniqueCount");
+    const fpsValue        = document.getElementById("fpsValue");
+    const tabletCount     = document.getElementById("tabletCount");
+    const beadCount       = document.getElementById("beadCount");
+    const customTotal     = document.getElementById("customTotal");
+    const customFps       = document.getElementById("customFps");
+    const countBody       = document.getElementById("countBody");
+    const customCountBody = document.getElementById("customCountBody");
+    const liveDot         = document.getElementById("liveDot");
+    const customLiveDot   = document.getElementById("customLiveDot");
+    const errorBox        = document.getElementById("errorBox");
+    const generalBlade    = document.getElementById("generalBlade");
+    const customBlade     = document.getElementById("customBlade");
+    const filterToggle    = document.getElementById("filterToggle");
+    const filterBody      = document.getElementById("filterBody");
+    const filterChevron   = document.getElementById("filterChevron");
+    const filterCount     = document.getElementById("filterCount");
+    const classSearch     = document.getElementById("classSearch");
+    const btnSelectAll    = document.getElementById("btnSelectAll");
+    const btnClearAll     = document.getElementById("btnClearAll");
+    const btnApply        = document.getElementById("btnApply");
+    const groupGrid       = document.getElementById("groupGrid");
+    const btnResetParams  = document.getElementById("btnResetParams");
+    // Sample refs
+    const sampleUpload     = document.getElementById("sampleUpload");
+    const btnClearSamples  = document.getElementById("btnClearSamples");
+    const btnCaptureSample = document.getElementById("btnCaptureSample");
+    const captureZone      = document.getElementById("captureZone");
+    const sampleThumbs     = document.getElementById("sampleThumbs");
+    const sampleStatus     = document.getElementById("sampleStatus");
+    const sampleControls   = document.getElementById("sampleControls");
+    const chkUseSamples    = document.getElementById("chkUseSamples");
+    const sShapeThresh     = document.getElementById("sShapeThresh");
+    const sShapeThreshVal  = document.getElementById("sShapeThreshVal");
+    const sMatchThresh     = document.getElementById("sMatchThresh");
+    const sMatchThreshVal  = document.getElementById("sMatchThreshVal");
+    const threshRow        = document.getElementById("threshRow");
+
+    let pollTimer       = null;
+    let allCameras      = [];
+    let cocoGroups      = {};
+    let allClasses      = [];
+    let selectedClasses = new Set();
+    let currentMode     = "general";
+    let paramDebounce   = null;
+
+    /* ════════════════════════════════════════════════════════
+       BLADE TABS
+    ════════════════════════════════════════════════════════ */
+    document.querySelectorAll(".blade-tab").forEach(tab => {
+      tab.addEventListener("click", async () => {
+        if (tab.classList.contains("active")) return;
+        document.querySelectorAll(".blade-tab").forEach(t => t.classList.remove("active"));
+        tab.classList.add("active");
+        currentMode = tab.dataset.mode;
+        await fetch("/mode", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: currentMode }),
+        });
+        applyModeUI();
+      });
+    });
+
+    function applyModeUI() {
+      const isCustom = currentMode === "custom";
+      generalBlade.style.display = isCustom ? "none" : "flex";
+      customBlade.style.display  = isCustom ? "flex" : "none";
+      modeChip.textContent       = isCustom ? "Tablet & Bead" : "General";
+      modeChip.className         = isCustom ? "mode-chip custom" : "mode-chip";
+    }
+
+    /* ════════════════════════════════════════════════════════
+       CAMERA ENUMERATION
+    ════════════════════════════════════════════════════════ */
+    async function scanCameras() {
+      btnRefresh.disabled    = true;
+      btnRefresh.textContent = "Scanning…";
+      camSelect.disabled     = true;
+      camSelect.innerHTML    = "<option>Scanning…</option>";
+      camCards.style.display = "none";
+      btnStart.disabled      = true;
+
+      try { allCameras = await fetch("/cameras").then(r => r.json()); }
+      catch { allCameras = []; }
+
+      camSelect.innerHTML = "";
+      if (allCameras.length === 0) {
+        camSelect.innerHTML    = "<option value=''>No cameras found</option>";
+        camCards.innerHTML     = `<div class="no-cam-msg">&#9888; No cameras detected.</div>`;
+        camCards.style.display = "block";
+      } else {
+        allCameras.forEach(cam => {
+          const opt = document.createElement("option");
+          opt.value = cam.index;
+          opt.textContent = `[${cam.index}] ${cam.label}  (${cam.resolution})`;
+          camSelect.appendChild(opt);
+        });
+        renderCamCards(allCameras);
+        camCards.style.display = "flex";
+        btnStart.disabled = false;
+      }
+      camSelect.disabled     = false;
+      btnRefresh.disabled    = false;
+      btnRefresh.textContent = "⟳ Refresh";
+    }
+
+    function renderCamCards(cams) {
+      camCards.innerHTML = "";
+      cams.forEach(cam => {
+        const card = document.createElement("div");
+        card.className = "cam-card";
+        card.dataset.index = cam.index;
+        card.innerHTML = `
+          <div class="cam-icon">&#128250;</div>
+          <div class="cam-info">
+            <span class="cam-name">${cam.label}</span>
+            <span class="cam-meta">Index ${cam.index} &nbsp;·&nbsp; ${cam.resolution}</span>
+          </div>`;
+        card.addEventListener("click", () => {
+          document.querySelectorAll(".cam-card").forEach(c => c.classList.remove("selected"));
+          card.classList.add("selected");
+          camSelect.value = cam.index;
+        });
+        camCards.appendChild(card);
+      });
+      if (camCards.firstChild) camCards.firstChild.classList.add("selected");
+    }
+
+    camSelect.addEventListener("change", () => {
+      document.querySelectorAll(".cam-card").forEach(c =>
+        c.classList.toggle("selected", c.dataset.index == camSelect.value));
+    });
+
+    btnRefresh.addEventListener("click", scanCameras);
+
+    /* ════════════════════════════════════════════════════════
+       CLASS FILTER  (general blade)
+    ════════════════════════════════════════════════════════ */
+    async function loadClasses() {
+      try {
+        cocoGroups = await fetch("/classes").then(r => r.json());
+        allClasses = Object.values(cocoGroups).flat();
+        renderGroupGrid(cocoGroups);
+      } catch { /* non-critical */ }
+    }
+
+    filterToggle.addEventListener("click", () => {
+      const open = filterBody.style.display === "block";
+      filterBody.style.display  = open ? "none" : "block";
+      filterChevron.textContent = open ? "▼" : "▲";
+    });
+
+    function renderGroupGrid(groups, term = "") {
+      groupGrid.innerHTML = "";
+      Object.entries(groups).forEach(([group, classes]) => {
+        const visible = classes.filter(c => !term || c.includes(term.toLowerCase()));
+        if (!visible.length) return;
+        const sec = document.createElement("div");
+        sec.className = "class-group";
+        sec.innerHTML = `
+          <div class="group-header">
+            <span class="group-name">${group}</span>
+            <button class="grp-btn" data-group="${group}">All</button>
+            <button class="grp-btn" data-group="${group}" data-none>None</button>
+          </div>
+          <div class="chip-row">${
+            visible.map(cls => {
+              const chk = selectedClasses.size === 0 || selectedClasses.has(cls) ? "checked" : "";
+              return `<label class="class-chip"><input type="checkbox" value="${cls}" ${chk}> ${cls}</label>`;
+            }).join("")
+          }</div>`;
+        groupGrid.appendChild(sec);
+      });
+      groupGrid.querySelectorAll(".grp-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const names = cocoGroups[btn.dataset.group] || [];
+          groupGrid.querySelectorAll("input[type=checkbox]").forEach(cb => {
+            if (names.includes(cb.value)) cb.checked = !btn.hasAttribute("data-none");
+          });
+        });
+      });
+    }
+
+    classSearch.addEventListener("input", () => renderGroupGrid(cocoGroups, classSearch.value));
+    btnSelectAll.addEventListener("click", () =>
+      groupGrid.querySelectorAll("input[type=checkbox]").forEach(cb => cb.checked = true));
+    btnClearAll.addEventListener("click", () =>
+      groupGrid.querySelectorAll("input[type=checkbox]").forEach(cb => cb.checked = false));
+    btnApply.addEventListener("click", applyFilter);
+
+    async function applyFilter() {
+      const checked = [...groupGrid.querySelectorAll("input[type=checkbox]:checked")].map(cb => cb.value);
+      const isAll   = checked.length === allClasses.length || checked.length === 0;
+      selectedClasses = isAll ? new Set() : new Set(checked);
+      await fetch("/camera/filter", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ classes: isAll ? [] : checked }),
+      });
+      filterCount.textContent = isAll ? "All" : checked.length;
+      filterCount.classList.toggle("active", !isAll);
+      filterBody.style.display  = "none";
+      filterChevron.textContent = "▼";
+    }
+
+    /* ════════════════════════════════════════════════════════
+       TARGET OBJECT — capture from live feed / upload photo
+    ════════════════════════════════════════════════════════ */
+
+    // Capture button: learn object from the current live frame
+    btnCaptureSample.addEventListener("click", async () => {
+      btnCaptureSample.disabled = true;
+      btnCaptureSample.textContent = "Capturing…";
+      sampleStatus.textContent = "Analysing frame…";
+      try {
+        const resp = await fetch("/samples/capture", { method: "POST" });
+        const data = await resp.json();
+        if (resp.ok && data.added > 0) {
+          appendSampleThumbs(data.thumbs);
+          updateSampleUI(data.total);
+          chkUseSamples.checked        = true;
+          threshRow.style.display      = "flex";
+          sampleControls.style.display = "block";
+          btnClearSamples.style.display = "inline-block";
+        } else {
+          sampleStatus.textContent = data.error ||
+            "No object detected — hold it closer and try again.";
+        }
+      } catch {
+        sampleStatus.textContent = "Capture failed — check server is running.";
+      }
+      btnCaptureSample.disabled = false;
+      btnCaptureSample.textContent = "⊙ Capture Object from Live Feed";
+    });
+
+    // Upload fallback
+    sampleUpload.addEventListener("change", async () => {
+      if (sampleUpload.files.length) await uploadSampleFiles([...sampleUpload.files]);
+      sampleUpload.value = "";
+    });
+
+    async function uploadSampleFiles(files) {
+      sampleStatus.textContent = "Processing…";
+      for (const file of files) {
+        const form = new FormData();
+        form.append("image", file);
+        try {
+          const resp = await fetch("/samples/add", { method: "POST", body: form });
+          const data = await resp.json();
+          if (data.added > 0) {
+            appendSampleThumbs(data.thumbs);
+            updateSampleUI(data.total);
+            chkUseSamples.checked        = true;
+            threshRow.style.display      = "flex";
+            sampleControls.style.display = "block";
+            btnClearSamples.style.display = "inline-block";
+          } else {
+            sampleStatus.textContent = data.message ||
+              "No objects detected — try a plainer background or adjust parameters.";
+          }
+        } catch {
+          sampleStatus.textContent = "Upload failed — check the server is running.";
+        }
+      }
+    }
+
+    btnClearSamples.addEventListener("click", async () => {
+      await fetch("/samples/clear", { method: "POST" });
+      sampleThumbs.innerHTML        = "";
+      sampleThumbs.style.display    = "none";
+      captureZone.style.display     = "flex";
+      chkUseSamples.checked         = false;
+      sampleControls.style.display  = "none";
+      threshRow.style.display       = "none";
+      btnClearSamples.style.display = "none";
+      sampleStatus.textContent = "No target — show object and click Capture";
+    });
+
+    chkUseSamples.addEventListener("change", async () => {
+      threshRow.style.display = chkUseSamples.checked ? "flex" : "none";
+      await pushSampleConfig();
+    });
+
+    sShapeThresh.addEventListener("input", () => {
+      sShapeThreshVal.textContent = parseFloat(sShapeThresh.value).toFixed(2);
+      clearTimeout(paramDebounce);
+      paramDebounce = setTimeout(() => pushSampleConfig(), 200);
+    });
+
+    sMatchThresh.addEventListener("input", () => {
+      sMatchThreshVal.textContent = parseFloat(sMatchThresh.value).toFixed(2);
+      clearTimeout(paramDebounce);
+      paramDebounce = setTimeout(() => pushSampleConfig(), 200);
+    });
+
+    async function pushSampleConfig() {
+      await fetch("/samples/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          use_samples:     chkUseSamples.checked,
+          shape_threshold: parseFloat(sShapeThresh.value),
+          match_threshold: parseFloat(sMatchThresh.value),
+        }),
+      });
+    }
+
+    function appendSampleThumbs(thumbs) {
+      thumbs.forEach(b64 => {
+        const img = document.createElement("img");
+        img.src = `data:image/jpeg;base64,${b64}`;
+        img.className = "sample-thumb";
+        img.title = "Detected sample object";
+        sampleThumbs.appendChild(img);
+      });
+    }
+
+    function updateSampleUI(count) {
+      if (count === 0) {
+        captureZone.style.display     = "flex";
+        sampleThumbs.style.display    = "none";
+        sampleControls.style.display  = "none";
+        btnClearSamples.style.display = "none";
+        sampleStatus.textContent = "No target — show object and click Capture";
+      } else {
+        captureZone.style.display     = "none";
+        sampleThumbs.style.display    = "flex";
+        sampleControls.style.display  = "block";
+        btnClearSamples.style.display = "inline-block";
+        sampleStatus.textContent =
+          `${count} shape${count > 1 ? "s" : ""} captured — counting matching objects`;
+      }
+    }
+
+    async function loadSamples() {
+      try {
+        const data = await fetch("/samples").then(r => r.json());
+        if (data.count > 0) {
+          appendSampleThumbs(data.thumbs);
+          updateSampleUI(data.count);
+          chkUseSamples.checked = data.use_samples;
+          if (data.shape_threshold != null) {
+            sShapeThresh.value = data.shape_threshold;
+            sShapeThreshVal.textContent = parseFloat(data.shape_threshold).toFixed(2);
+          }
+          sMatchThresh.value = data.match_threshold;
+          sMatchThreshVal.textContent = parseFloat(data.match_threshold).toFixed(2);
+          threshRow.style.display = data.use_samples ? "flex" : "none";
+        }
+      } catch { /* non-critical */ }
+    }
+
+    /* ════════════════════════════════════════════════════════
+       DETECTION PARAMS  (tablet & bead blade)
+    ════════════════════════════════════════════════════════ */
+    function wireSlider(id, valId, suffix, paramKey) {
+      const slider = document.getElementById(id);
+      const label  = document.getElementById(valId);
+      slider.addEventListener("input", () => {
+        label.textContent = slider.value + (suffix || "");
+        clearTimeout(paramDebounce);
+        paramDebounce = setTimeout(() => pushParam(paramKey, parseFloat(slider.value)), 120);
+      });
+    }
+
+    wireSlider("sMin",    "sMinVal",    " px²", "min_area");
+    wireSlider("sSplit",  "sSplitVal",  " px²", "size_threshold");
+    wireSlider("sCirc",   "sCircVal",   "",     "min_circularity");
+    wireSlider("sThresh", "sThreshVal", "",     "thresh_c");
+    wireSlider("sMax",    "sMaxVal",    " px²", "max_area");
+    wireSlider("sAspect", "sAspectVal", "",     "min_aspect");
+    wireSlider("sSolid",  "sSolidVal",  "",     "min_solidity");
+    wireSlider("sClahe",  "sClaheVal",  "",     "clahe_clip");
+
+    async function pushParam(key, value) {
+      await fetch("/params", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [key]: value }),
+      });
+    }
+
+    btnResetParams.addEventListener("click", async () => {
+      const defaults = await fetch("/default_params").then(r => r.json());
+      await fetch("/params/reset", { method: "POST" });
+      setSlider("sMin",    defaults.min_area,         " px²", "sMinVal");
+      setSlider("sSplit",  defaults.size_threshold,   " px²", "sSplitVal");
+      setSlider("sCirc",   defaults.min_circularity,  "",     "sCircVal");
+      setSlider("sThresh", defaults.thresh_c,         "",     "sThreshVal");
+      setSlider("sMax",    defaults.max_area,         " px²", "sMaxVal");
+      setSlider("sAspect", defaults.min_aspect,       "",     "sAspectVal");
+      setSlider("sSolid",  defaults.min_solidity,     "",     "sSolidVal");
+      setSlider("sClahe",  defaults.clahe_clip,       "",     "sClaheVal");
+    });
+
+    function setSlider(id, value, suffix, valId) {
+      document.getElementById(id).value = value;
+      document.getElementById(valId).textContent = value + (suffix || "");
+    }
+
+    /* ════════════════════════════════════════════════════════
+       STREAM CONTROLS
+    ════════════════════════════════════════════════════════ */
+    btnStart.addEventListener("click", async () => {
+      if (currentMode === "general") await applyFilter();
+      errorBox.style.display   = "none";
+      camError.style.display   = "none";
+      overlayMsg.style.display = "none";
+
+      const camIndex = camSelect.value;
+      stream.src           = `/video_feed?cam=${camIndex}&t=${Date.now()}`;
+      stream.style.display = "block";
+      stream.onerror = () => {
+        camError.style.display = "flex";
+        stream.style.display   = "none";
+        setInactive();
+      };
+      setActive();
+      pollTimer = setInterval(fetchCounts, 500);
+    });
+
+    btnStop.addEventListener("click", async () => {
+      await fetch("/camera/stop", { method: "POST" });
+      stopStream();
+    });
+
+    function stopStream() {
+      clearInterval(pollTimer); pollTimer = null;
+      stream.src = ""; stream.style.display = "none";
+      overlayMsg.style.display = "flex";
+      setInactive();
+      countBody.innerHTML       = `<tr><td colspan="4" class="empty-row">Stopped</td></tr>`;
+      customCountBody.innerHTML = `<tr><td colspan="4" class="empty-row">Stopped</td></tr>`;
+      totalCount.textContent  = uniqueCount.textContent = 0;
+      tabletCount.textContent = beadCount.textContent = customTotal.textContent = 0;
+      fpsValue.textContent = customFps.textContent = "—";
+      fpsChip.textContent  = "FPS: —";
+    }
+
+    /* ════════════════════════════════════════════════════════
+       COUNT POLLING
+    ════════════════════════════════════════════════════════ */
+    async function fetchCounts() {
+      try {
+        const data = await fetch("/counts").then(r => r.json());
+        if (!data.active && pollTimer) { stopStream(); return; }
+        renderCounts(data);
+      } catch { /* blip */ }
+    }
+
+    function renderCounts(data) {
+      fpsChip.textContent = `FPS: ${data.fps}`;
+      const isCustom = data.mode === "custom";
+
+      if (isCustom) {
+        const tRow = data.counts.find(r => r.label === "tablet");
+        const bRow = data.counts.find(r => r.label === "bead");
+        const tc   = tRow ? tRow.count : 0;
+        const bc   = bRow ? bRow.count : 0;
+        tabletCount.textContent = tc;
+        beadCount.textContent   = bc;
+        customTotal.textContent = tc + bc;
+        customFps.textContent   = data.fps;
+
+        customCountBody.innerHTML = "";
+        if (!data.counts.length) {
+          customCountBody.innerHTML = `<tr><td colspan="4" class="empty-row">No objects in frame</td></tr>`;
+        } else {
+          data.counts.forEach((row, i) => {
+            const share = data.total > 0 ? ((row.count / data.total) * 100).toFixed(1) : 0;
+            const color = row.label === "tablet" ? "#00e650" : "#00b4ff";
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+              <td>${i + 1}</td>
+              <td><span class="label-chip" style="color:${color};border-color:${color}33;">${row.label}</span></td>
+              <td><strong>${row.count}</strong></td>
+              <td><div class="bar-wrap">
+                <div class="bar" style="width:${share}%;background:${color};"></div>
+                <span>${share}%</span>
+              </div></td>`;
+            customCountBody.appendChild(tr);
+          });
+        }
+        liveDot.style.display       = "none";
+        customLiveDot.style.display = "inline-block";
+
+      } else {
+        totalCount.textContent  = data.total;
+        uniqueCount.textContent = data.counts.length;
+        fpsValue.textContent    = data.fps;
+
+        countBody.innerHTML = "";
+        if (!data.counts.length) {
+          countBody.innerHTML = `<tr><td colspan="4" class="empty-row">No objects in frame</td></tr>`;
+        } else {
+          data.counts.forEach((row, i) => {
+            const share = data.total > 0 ? ((row.count / data.total) * 100).toFixed(1) : 0;
+            const tr = document.createElement("tr");
+            tr.innerHTML = `
+              <td>${i + 1}</td>
+              <td><span class="label-chip">${row.label}</span></td>
+              <td><strong>${row.count}</strong></td>
+              <td><div class="bar-wrap">
+                <div class="bar" style="width:${share}%;"></div>
+                <span>${share}%</span>
+              </div></td>`;
+            countBody.appendChild(tr);
+          });
+        }
+        liveDot.style.display       = "inline-block";
+        customLiveDot.style.display = "none";
+      }
+    }
+
+    /* ════════════════════════════════════════════════════════
+       UI STATE
+    ════════════════════════════════════════════════════════ */
+    function setActive() {
+      statusBadge.textContent = "Live";
+      statusBadge.classList.add("live");
+      btnStart.disabled = true; btnStop.disabled = false;
+      btnRefresh.disabled = true; camSelect.disabled = true;
+      document.querySelectorAll(".blade-tab").forEach(t => t.disabled = true);
+      btnCaptureSample.disabled = false;
+    }
+
+    function setInactive() {
+      statusBadge.textContent = "Inactive";
+      statusBadge.classList.remove("live");
+      liveDot.style.display       = "none";
+      customLiveDot.style.display = "none";
+      btnStart.disabled = false; btnStop.disabled = true;
+      btnRefresh.disabled = false; camSelect.disabled = false;
+      document.querySelectorAll(".blade-tab").forEach(t => t.disabled = false);
+      btnCaptureSample.disabled = true;
+    }
+
+    /* ── Init ─────────────────────────────────────────────── */
+    scanCameras();
+    loadClasses();
+    loadSamples();
+    applyModeUI();
+  </script>
+</body>
+</html>
